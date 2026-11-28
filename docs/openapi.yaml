@@ -1,0 +1,243 @@
+openapi: 3.0.3
+info:
+  title: CAL.APP API - Arquitectura en Capas
+  description: >
+    Contrato de API REST para la calculadora científica con monolito organizado
+    en presentación, aplicación, dominio y persistencia.
+  version: 1.1.0
+
+servers:
+  - url: http://localhost:3000/api
+    description: Servidor local de desarrollo
+
+tags:
+  - name: Cálculos
+    description: Operaciones matemáticas, algebraicas, integrales y generación de puntos para gráficos
+  - name: Historial
+    description: Consulta y limpieza del historial persistente en JSON
+
+paths:
+  /calcular:
+    post:
+      tags:
+        - Cálculos
+      summary: Ejecutar una operación matemática o algebraica en el servidor
+      description: >
+        Evalúa expresiones aritméticas, algebraicas, integrales definidas o genera
+        coordenadas (x, y) para graficar en el cliente, guardando el resultado en el historial.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CalculoRequest'
+            examples:
+              aritmetica:
+                summary: Operación aritmética básica
+                value:
+                  tipo: aritmetica
+                  expresion: "15 * (4 + 2) / 3"
+              integral:
+                summary: Integral definida con límites
+                value:
+                  tipo: integral
+                  expresion: "x^2 + 2*x"
+                  limiteA: 0
+                  limiteB: 4
+              grafico:
+                summary: Generación de puntos para gráfico 2D
+                value:
+                  tipo: grafico
+                  expresion: "sin(x)"
+                  limiteA: -6.28
+                  limiteB: 6.28
+      responses:
+        '200':
+          description: Cálculo realizado exitosamente por el servicio de dominio
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalculoResponse'
+              examples:
+                exitoAritmetica:
+                  summary: Resultado aritmético
+                  value:
+                    exito: true
+                    resultado: 30
+                    puntos: null
+                exitoIntegral:
+                  summary: Resultado de integral definida con coordenadas
+                  value:
+                    exito: true
+                    resultado: 37.333333
+                    puntos:
+                      x: [0, 0.02, 0.04]
+                      y: [0, 0.0404, 0.0816]
+        '400':
+          description: Error de validación o regla de dominio (expresión inválida, límites incorrectos o división por cero)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                exito: false
+                error: "La expresión matemática es obligatoria."
+        '500':
+          description: Error interno inesperado del servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                exito: false
+                error: "Error interno al procesar la solicitud."
+
+  /historial:
+    get:
+      tags:
+        - Historial
+      summary: Consultar el historial de operaciones realizadas
+      description: Recupera la lista de cálculos almacenados en la capa de persistencia (`historial.json`).
+      responses:
+        '200':
+          description: Lista de operaciones recuperada correctamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistorialResponse'
+              example:
+                exito: true
+                datos:
+                  - id: "1732740000000"
+                    tipo: "aritmetica"
+                    expresion: "15 * (4 + 2) / 3"
+                    resultado: 30
+                    fecha: "2026-11-27T22:00:00.000Z"
+        '500':
+          description: Error al leer el archivo de persistencia
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    delete:
+      tags:
+        - Historial
+      summary: Limpiar todo el historial de operaciones
+      description: Elimina todos los registros almacenados en `historial.json`.
+      responses:
+        '200':
+          description: Historial limpiado correctamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MensajeResponse'
+              example:
+                exito: true
+                mensaje: "Historial limpiado correctamente"
+        '500':
+          description: Error interno al limpiar el historial
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    CalculoRequest:
+      type: object
+      required:
+        - expresion
+      properties:
+        tipo:
+          type: string
+          enum: [aritmetica, algebra, integral, grafico]
+          default: aritmetica
+          description: Tipo de operación matemática a ejecutar
+        expresion:
+          type: string
+          description: Expresión matemática o función en términos de x
+          example: "2 * x + 5"
+        limiteA:
+          type: number
+          nullable: true
+          description: Límite inferior (requerido para integrales o rango mínimo de gráfico)
+          example: 0
+        limiteB:
+          type: number
+          nullable: true
+          description: Límite superior (requerido para integrales o rango máximo de gráfico)
+          example: 5
+
+    CalculoResponse:
+      type: object
+      properties:
+        exito:
+          type: boolean
+          example: true
+        resultado:
+          oneOf:
+            - type: number
+            - type: string
+          description: Resultado numérico o simbólico calculado en el servidor
+        puntos:
+          type: object
+          nullable: true
+          description: Coordenadas cartesianas generadas por el backend para graficar en Plotly
+          properties:
+            x:
+              type: array
+              items:
+                type: number
+            y:
+              type: array
+              items:
+                type: number
+
+    RegistroHistorial:
+      type: object
+      properties:
+        id:
+          type: string
+        tipo:
+          type: string
+        expresion:
+          type: string
+        resultado:
+          oneOf:
+            - type: number
+            - type: string
+        fecha:
+          type: string
+          format: date-time
+
+    HistorialResponse:
+      type: object
+      properties:
+        exito:
+          type: boolean
+          example: true
+        datos:
+          type: array
+          items:
+            $ref: '#/components/schemas/RegistroHistorial'
+
+    MensajeResponse:
+      type: object
+      properties:
+        exito:
+          type: boolean
+          example: true
+        mensaje:
+          type: string
+          example: "Historial limpiado correctamente"
+
+    ErrorResponse:
+      type: object
+      properties:
+        exito:
+          type: boolean
+          example: false
+        error:
+          type: string
+          description: Descripción del error de validación, dominio o servidor
